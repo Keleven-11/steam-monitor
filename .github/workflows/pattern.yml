@@ -31,6 +31,9 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Test pipeline tools
+        run: python3 -m unittest discover -s tests
+
       - name: Fetch client binaries
         id: fetch
         run: |
@@ -131,7 +134,28 @@ jobs:
           # README timestamps render in runner-local time; pin UTC.
           TZ: UTC
         run: |
-          python3 -c "import json; print(json.dumps({'versions': json.load(open('pattern/versions.json'))}))" > /tmp/readme_data.json
+          # A build whose TOMLs are not all on disk never becomes a README row:
+          # a half-published feed used to advertise a link that 404s.
+          python3 - <<'PY' > /tmp/readme_data.json
+          import json, os, sys
+
+          versions = json.load(open('pattern/versions.json'))
+
+
+          def complete(rec):
+              sc = rec.get('steamclient64.dll', '')
+              sui = rec.get('SteamUI.dll', '')
+              return all(os.path.exists(p) for p in (
+                  f'pattern/steamclient/{sc}.toml',
+                  f'pattern/steamui/{sui}.toml',
+                  f'ipc/steamclient/{sc}.toml'))
+
+
+          kept = {v: rec for v, rec in versions.items() if complete(rec)}
+          for v in sorted(set(versions) - set(kept)):
+              print(f'readme: hiding {v}: a TOML for it is missing', file=sys.stderr)
+          json.dump({'versions': kept}, sys.stdout)
+          PY
           npx -y knap@0.4.2 render templates/readme.md \
             --data /tmp/readme_data.json --output README.md
           ver() { python3 -c "import json; print(json.load(open('bins/$1/versions.json'))['version'])" 2>/dev/null || echo skipped; }
