@@ -372,6 +372,11 @@ def p2_appid(ctx):
 # end. The band only has to contain the current body size, not pin it exactly.
 PIPE_CLIENT_SIZE = (0x140, 0x170)
 PIPE_CLIENT_TAIL = 0xB0
+# GetPipeClient body prologue, unchanged through 1796769581; beta 1796754395
+# added a second hot 0x140 wrapper, so the hot point is pinned by these bytes.
+PIPE_CLIENT_PREFIX = bytes.fromhex(
+    "85 D2 74 30 44 0F B7 CA 44 3B 49 60 "
+    "73 26 48 8B 41 40 45 8B C1 4D 03 C0")
 
 
 def p2_pipeclient(ctx):
@@ -385,8 +390,9 @@ def p2_pipeclient(ctx):
              and PIPE_CLIENT_SIZE[0] <= ctx.func_size(t) <= PIPE_CLIENT_SIZE[1]]
     points = {t: t + ctx.func_size(t) - PIPE_CLIENT_TAIL for t in cands}
     counts = ctx.e8_count_many(set(points.values()))
-    hot = [points[t] for t in cands if counts[points[t]] >= 5]
-    return _only(hot, "GetPipeClient cands")
+    hot = {points[t] for t in cands if counts[points[t]] >= 5}
+    return _only(filter_prologue(ctx, hot, PIPE_CLIENT_PREFIX),
+                 "GetPipeClient cands")
 
 
 def p2_getoradd(ctx, ga, cm):

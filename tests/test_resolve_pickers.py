@@ -82,6 +82,13 @@ class TestPipeClient(unittest.TestCase):
     def _point(entry, size):
         return entry + size - rp.PIPE_CLIENT_TAIL
 
+    @staticmethod
+    def _img(*points):
+        img = Img()
+        for p in points:
+            img.put(p, rp.PIPE_CLIENT_PREFIX)
+        return img
+
     def test_tail_offset_survives_a_grown_body(self):
         # 0x150 came from stable, 0x160 from beta 1795048523; the answer is the
         # same distance from the tail in both, so one constant covers both.
@@ -89,25 +96,44 @@ class TestPipeClient(unittest.TestCase):
             with self.subTest(size=hex(size)):
                 sizes = {0x8C5010: size, 0x900000: 0x158}
                 point = self._point(0x8C5010, size)
-                ctx = mkctx(entries=list(sizes), sizes=sizes, e8={point: 7})
+                ctx = mkctx(entries=list(sizes), sizes=sizes, e8={point: 7},
+                            img=self._img(point))
                 self.assertEqual(rp.p2_pipeclient(ctx), (point, None))
 
     def test_size_outside_the_band_is_ignored(self):
         # 0x840 is another hot body in the same image; the band keeps it out.
         sizes = {0xF366B0: 0x840, 0x8C5010: 0x150}
         point = self._point(0x8C5010, 0x150)
+        decoy = self._point(0xF366B0, 0x840)
         ctx = mkctx(entries=list(sizes), sizes=sizes,
-                    e8={self._point(0xF366B0, 0x840): 648, point: 15})
+                    e8={decoy: 648, point: 15}, img=self._img(point, decoy))
         self.assertEqual(rp.p2_pipeclient(ctx), (point, None))
 
     def test_two_hot_bodies_still_fail_loudly(self):
         sizes = {0x8C5010: 0x150, 0x900000: 0x158}
-        ctx = mkctx(entries=list(sizes), sizes=sizes,
-                    e8={self._point(0x8C5010, 0x150): 6,
-                        self._point(0x900000, 0x158): 6})
+        p1, p2 = self._point(0x8C5010, 0x150), self._point(0x900000, 0x158)
+        ctx = mkctx(entries=list(sizes), sizes=sizes, e8={p1: 6, p2: 6},
+                    img=self._img(p1, p2))
         v, e = rp.p2_pipeclient(ctx)
         self.assertIsNone(v)
         self.assertIn("GetPipeClient cands", e)
+
+    def test_twin_without_the_body_prologue_is_rejected(self):
+        """beta 1796769581: a second hot 0x140 wrapper tails into another body.
+
+        wrapper 0x982A80/0x160 -> hot 0x982B30 (GetPipeClient, 16 callers);
+        wrapper 0x12E0130/0x140 -> hot 0x12E01C0 (7 callers, foreign prologue).
+        """
+        sizes = {0x982A80: 0x160, 0x12E0130: 0x140}
+        good = self._point(0x982A80, 0x160)
+        twin = self._point(0x12E0130, 0x140)
+        img = Img()
+        img.put(good, rp.PIPE_CLIENT_PREFIX)
+        img.put(twin, bytes.fromhex(
+            "48 8B 81 F8 08 00 00 48 85 C0 74 19 0F B6 90 50"))
+        ctx = mkctx(entries=list(sizes), sizes=sizes,
+                    e8={good: 16, twin: 7}, img=img)
+        self.assertEqual(rp.p2_pipeclient(ctx), (good, None))
 
 
 class TestFnvPins(unittest.TestCase):
@@ -263,8 +289,10 @@ class TestClientChain(unittest.TestCase):
 
     def test_pipeclient(self):
         a, b = 0xA001, 0xA002
+        img = Img()
+        img.put(a + 0xA0, rp.PIPE_CLIENT_PREFIX)
         ctx = mkctx(entries=[a, b], sizes={a: 0x150, b: 0x150},
-                    e8={a + 0xA0: 15, b + 0xA0: 0})
+                    e8={a + 0xA0: 15, b + 0xA0: 0}, img=img)
         self.assertEqual(rp.p2_pipeclient(ctx), (a + 0xA0, None))
 
     def test_getoradd(self):
