@@ -20,6 +20,9 @@ Blocked-run triage notes:
 - `steamclient` anchor collisions: candidates can be pinned by prologue
   bytes via `PROLOGUE_PINS` in `tools/resolve_patterns.py` (worked example:
   the 1792192922 beta twins for `CUtlBufferEnsureCapacity`).
+- Phase-2 pickers pin the same way in code when the twin only shows up
+  there (worked example: `PIPE_CLIENT_PREFIX` in `p2_pipeclient`, the
+  1796754395 beta twin whose tail landed on an unrelated function).
 - IPC funcHash/fencepost are read out of the wrapper body on every run
   (`mov r8d, 4` = `41 B8 04 00 00 00`, then a `C7 /0 imm32` memory store;
   first immediate is funcHash, second is fencepost). There is no
