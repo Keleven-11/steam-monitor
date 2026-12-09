@@ -12,7 +12,12 @@ schema (`interface_id` / `vtable_rva` plus per-method `method_index` /
 2. `tools/resolve_patterns.py` → `pattern/<side>/<sha256>.toml` (any FAIL = nonzero exit)
 3. `tools/resolve_ipc.py` → `ipc/steamclient/<sha256>.toml` (any FAIL = nonzero exit)
 4. Any FAIL → nothing published, an issue is filed, re-run via `workflow_dispatch`
-5. On success: `README.md` is re-rendered (knap, do not hand-edit) and committed with `pattern/` + `ipc/`
+5. On success: `README.md` is re-rendered (knap, do not hand-edit) and committed with `pattern/` + `ipc/`.
+   A version whose three TOMLs are not all on disk stays out of the table (a
+   half-published feed used to link a 404).
+
+CI runs `python3 -m unittest discover -s tests` before fetching, so a broken
+picker never reaches a publish.
 
 Blocked-run triage notes:
 - Duplicate prevention: one open issue per beta SHA pair; a green publish
