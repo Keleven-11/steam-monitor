@@ -171,6 +171,10 @@ def p2_getappid(ctx, F, cm):
                  "GetAppByID cands")
 
 
+def is_chained(ctx, rva: int) -> bool:
+    return rva in getattr(ctx, "chained", ())
+
+
 def p2_runframe(ctx, appid):
     rbf = ctx.refs_by_func()
     cold = [f for f, strs in rbf.items()
@@ -178,7 +182,14 @@ def p2_runframe(ctx, appid):
     if len(cold) != 1:
         return None, f"{len(cold)} RunFrameCold cands"
     i = ctx.entries.index(cold[0])
-    prev = ctx.entries[i - 1]
+    if cold[0] in ctx.chained:
+        while i > 0 and ctx.entries[i] in ctx.chained:
+            i -= 1
+        prev = ctx.entries[i]
+    else:
+        if i == 0:
+            return None, "RunFrame no prev"
+        prev = ctx.entries[i - 1]
     if ctx.func_size(prev) > 0x20:
         return None, f"RunFrame prev too big {prev:#x}"
     return prev, None
@@ -443,7 +454,9 @@ def fnv1a(s: str) -> int:
 class Ctx:
     def __init__(self, dll: Path):
         self.img = mp.Image(dll)
-        self.entries = sorted(self.img.pdata_entries())
+        records = self.img.pdata_records()
+        self.entries = sorted({b for b, _, _ in records})
+        self.chained = {b for b, _, flags in records if flags & 4}
         self.strings = {}
         for name, va, vsz, raw, rawsz in self.img.secs:
             if name != b".rdata":
@@ -800,6 +813,9 @@ def resolve(ctx: Ctx, side: str):
     def emit(name, rva, err):
         if err is not None or rva is None:
             failed.append((name, err or "no candidate"))
+            return
+        if is_chained(ctx, rva):
+            failed.append((name, f"chained fragment {rva:#x}"))
             return
         sig = synth_sig(ctx, rva)
         if sig is None:

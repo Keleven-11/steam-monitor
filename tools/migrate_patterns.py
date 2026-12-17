@@ -81,16 +81,21 @@ class Image:
                 return raw + (rva - va)
         return None
 
-    def pdata_entries(self) -> list[int]:
+    def pdata_records(self) -> list[tuple[int, int, int]]:
         off = self.rva2off(self.exc_rva)
         if off is None:
             return []
         n = self.exc_sz // 12
-        out = set()
+        out = []
         for i in range(n):
-            (begin,) = struct.unpack_from("<I", self.buf, off + i * 12)
-            out.add(begin)
-        return sorted(out)
+            begin, end, unwind = struct.unpack_from("<III", self.buf, off + i * 12)
+            uoff = self.rva2off(unwind)
+            flags = (self.buf[uoff] >> 3) & 7 if uoff is not None else 0
+            out.append((begin, end, flags))
+        return out
+
+    def pdata_entries(self) -> list[int]:
+        return sorted({b for b, _, _ in self.pdata_records()})
 
     def scan(self, sig: list[int | None]) -> list[int]:
         if all(b is None for b in sig):

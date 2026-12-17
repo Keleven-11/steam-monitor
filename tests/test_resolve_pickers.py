@@ -35,6 +35,7 @@ def mkctx(entries=(), callees=None, callers=None, refs=None,
         refs_by_func=lambda: dict(rstrings or {}),
         func_size=lambda f: (sizes or {}).get(f, 0x100),
         vtable_runs=lambda: extra.get("runs", []),
+        chained=set(extra.get("chained", ())),
         e8_count_many=lambda pts: {p: extra.get("e8", {}).get(p, 0)
                                    for p in pts},
         iat_slots=lambda *a: extra.get("slots", []),
@@ -318,6 +319,21 @@ class TestSteamUiPickers(unittest.TestCase):
                     rstrings={0xD002: list(rp.COLDWANT)},
                     callees={0xD002: {0xD003}}, sizes={0xD001: 0x16})
         self.assertEqual(rp.p2_runframe(ctx, 0xD003), (0xD001, None))
+
+    def test_chained_entry_is_never_a_hook_target(self):
+        ctx = mkctx(entries=[0x700630, 0x700639], chained={0x700639})
+        self.assertFalse(rp.is_chained(ctx, 0x700630))
+        self.assertTrue(rp.is_chained(ctx, 0x700639))
+
+    def test_runframe_walks_back_through_chained_fragments(self):
+        # beta 1797451042: RunFrame hot entry 0x703630, chained 0x703639,
+        # cold 0x703654; the cold fragment's predecessor is itself chained.
+        ctx = mkctx(entries=[0xD000, 0xD010, 0xD019, 0xD034],
+                    chained={0xD019, 0xD034},
+                    rstrings={0xD034: list(rp.COLDWANT)},
+                    callees={0xD034: {0xD003}},
+                    sizes={0xD010: 0x9, 0xD019: 0x1B, 0xD034: 0x1D6})
+        self.assertEqual(rp.p2_runframe(ctx, 0xD003), (0xD010, None))
 
     def test_shouldshow(self):
         F, B, T1, T2, S = 0xE010, 0xE020, 0xE011, 0xE012, 0xE013
