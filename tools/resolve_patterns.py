@@ -86,6 +86,16 @@ CALLEE_ANCHORS = {
     },
 }
 
+# Hooks whose prologue signature is stable across builds; resolved by unique scan.
+STATIC_SIGS = {
+    "steamclient": {
+        "DepotLicenseGate": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 68 45 8B F0 4C",
+        "GetRedirectedAppId": "40 57 48 83 EC 30 8B F9 85 C9 74 ?? 83 F9 07 74 ?? 48 89 5C 24 40",
+        "RemoteStorage_ResolvePath": "48 8B C4 4C 89 48 20 89 50 10 48 89 48 08 55 48 8D 68 A9 48 81 EC 00 01 00 00 48 89 78 E0",
+        "YldLoadDepotManifest": "48 89 6C 24 ? 56 41 54 41 55 41 56 41 57 48 83 EC 40 8B 41",
+    },
+}
+
 # Phase 2: call-graph rules. Each picker returns (rva, None) or (None, reason).
 
 COLDWANT = sorted([CS + "public\\tier1\\utlrbtree.h",
@@ -804,6 +814,21 @@ def resolve(ctx: Ctx, side: str):
             failed.append((name, f"{len(funcs)} referencing funcs"))
             continue
         rva = next(iter(funcs))
+        sig = synth_sig(ctx, rva)
+        if sig is None:
+            failed.append((name, "sig not unique within cap"))
+            continue
+        found[name] = (rva, sig)
+
+    for name, static_sig in STATIC_SIGS.get(side, {}).items():
+        hits = ctx.img.scan(mp.parse_sig(static_sig))
+        if len(hits) != 1:
+            failed.append((name, f"{len(hits)} static sig hits"))
+            continue
+        rva = hits[0]
+        if rva not in ctx._eset:
+            failed.append((name, f"static sig hit is not a function start {rva:#x}"))
+            continue
         sig = synth_sig(ctx, rva)
         if sig is None:
             failed.append((name, "sig not unique within cap"))
